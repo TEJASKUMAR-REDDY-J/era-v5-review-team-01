@@ -1,0 +1,69 @@
+{
+ "team": "team01-data-a",
+ "files": [
+  {
+   "file": "v5/data/loader.py",
+   "lines": 452,
+   "sha256": "e0a06cdf1d851d7f1799d74765d5ad5ca1c3e7469ecb858aa1562b627177df6e",
+   "rewritten": true,
+   "kind": "module"
+  },
+  {
+   "file": "v5/ckpt/loader_contract.py",
+   "lines": 126,
+   "sha256": "d3ea64e583f245dfaa2da29726d1d179ed200ab6387740f9100f8d5e5a09c967",
+   "rewritten": false,
+   "kind": "module"
+  },
+  {
+   "file": "v5/__init__.py",
+   "lines": 1,
+   "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+   "rewritten": false,
+   "kind": "helper"
+  },
+  {
+   "file": "v5/ckpt/__init__.py",
+   "lines": 1,
+   "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+   "rewritten": false,
+   "kind": "helper"
+  },
+  {
+   "file": "v5/data/__init__.py",
+   "lines": 1,
+   "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+   "rewritten": false,
+   "kind": "helper"
+  },
+  {
+   "file": "tests/gates/test_loader.py",
+   "lines": 104,
+   "sha256": "345855b6116e446f804ef9121b99ac335ee61da7f9f0281f3b4728a7fd642208",
+   "rewritten": true,
+   "kind": "test"
+  },
+  {
+   "file": "tests/gates/test_loader_l4.py",
+   "lines": 25,
+   "sha256": "753e874e160a549df926ae94cab9afabc0e859a37abbfb71c1fb172f3e8373fe",
+   "rewritten": true,
+   "kind": "test"
+  },
+  {
+   "file": "tests/gates/test_p05_prefetch.py",
+   "lines": 44,
+   "sha256": "ebd44c33bf77f55b5e213db2405e8ce1ac1d3460fcf03a13124960217bd79629",
+   "rewritten": true,
+   "kind": "test"
+  },
+  {
+   "file": "README.md",
+   "lines": 44,
+   "sha256": "c32c645fcd1115564a72607a9ee32a6c5a13c53641619952f4da979f125d3c99",
+   "rewritten": false,
+   "kind": "readme"
+  }
+ ],
+ "missing": []
+}
