@@ -1,16 +1,20 @@
 """Gate for tests/bench/profile_loader.py on a tiny CPU workload (a few seconds): the profile runs end to end in fresh processes, and
  (a) every resumed batch (with the share snapshot, without it, with check_repeats after the load, with prefetch) equals the uninterrupted batch;
  (b) a cold seek to the same position (fresh process, no checkpoint) gives the same batch;
- (c) the sequential stage reports the batch shape [B, T + extra] for tokens, doc_ids and mask, and [B] for prev_slot."""
+ (c) the sequential stage reports the batch shape [B, T + extra] for tokens, doc_ids and mask, and [B] for prev_slot.
+The shape is an input, so the gate runs at the production config once it is set (5 Dec briefing):
+    V5_PROFILE_B=... V5_PROFILE_T=... V5_PROFILE_EXTRA=... V5_PROFILE_GROUPS=6|38 V5_PROFILE_SHARD_TOKENS=... PYTHONPATH=. python tests/gates/test_loader_profile.py
+Defaults are a tiny CPU workload (B=16, T=64, extra=4, 6 groups, 2 shards per group of 20,000 tokens) that runs in seconds."""
 import json, os, subprocess, sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-B, T, EX, N = 16, 64, 4, 300
+E = lambda k, d: int(os.environ.get(f"V5_PROFILE_{k}", d))
+B, T, EX, GROUPS, PER, TOK, N = E("B", 16), E("T", 64), E("EXTRA", 4), E("GROUPS", 6), E("PER", 2), E("SHARD_TOKENS", 20000), E("AT", 300)
 
 
 def run():
-    cmd = [sys.executable, os.path.join(ROOT, "tests", "bench", "profile_loader.py"), f"--B={B}", f"--T={T}", f"--extra={EX}", "--per=2",
-           "--shard_tokens=20000", "--seq=5", "--world=2", f"--seek=0,{N}", f"--resume_at={N}"]
+    cmd = [sys.executable, os.path.join(ROOT, "tests", "bench", "profile_loader.py"), f"--B={B}", f"--T={T}", f"--extra={EX}", f"--groups={GROUPS}",
+           f"--per={PER}", f"--shard_tokens={TOK}", "--seq=5", "--world=2", f"--seek=0,{N}", f"--resume_at={N}"]
     p = subprocess.run(cmd, capture_output=True, text=True, env=dict(os.environ, PYTHONPATH=ROOT))
     if p.returncode not in (0, 1):
         return {"error": p.stderr[-2000:]}, False

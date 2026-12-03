@@ -27,6 +27,10 @@ PYTHONPATH=. python tests/bench/profile_loader.py --groups 38 --per 1 --stages s
 PYTHONPATH=. python tests/bench/probe_epoch_cache.py                                      # main_epoch_cache.log
 ```
 
+**The production config is not set yet.** Model size and sequence length come at the 5 December briefing, so these numbers must be rerun at that config. The shape is an input everywhere:
+- the profile takes `--B --T --extra --groups --per --shard_tokens --world --seek --resume_at`;
+- the gate takes `V5_PROFILE_B`, `_T`, `_EXTRA`, `_GROUPS`, `_PER`, `_SHARD_TOKENS` and `_AT` from the environment.
+
 The same commands ran on #1's head (`pr1_*.log`). Each log is the full JSON output. Every batch hash matches between main and #1: all four seek positions and the resume position, at 6 and at 38 groups.
 
 ## Results
