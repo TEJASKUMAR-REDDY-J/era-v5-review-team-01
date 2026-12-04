@@ -1,6 +1,6 @@
 # Team 1 review, item 3 (speed): one CPU profile of the loader
 
-This profiles `v5/data/loader.py` once on a documented CPU workload with synthetic shards, in three stages: sequential loading, a cold seek and a checkpoint resume. It records batch shape, shard count, timings and the measured bottleneck of each stage. `loader.py` is not changed. The profile runs on main (`fd76b8b`) and, for comparison, on the head of #1 (`f187cf5e`), which already speeds up `get_batch`. #1's `bench_loader.py` covers `get_batch`, `next_batch_id` and `state_dict` on one loader. This profile adds what that bench does not cover:
+This profiles `v5/data/loader.py` once on a documented CPU workload with synthetic shards, in three stages: sequential loading, a cold seek and a checkpoint resume. It records batch shape, shard count, timings and the measured bottleneck of each stage. The profile itself changes no code; the one fix in this PR (finding 1, below) is two small edits to `loader.py`. The profile runs on main (`fd76b8b`) and, for comparison, on the head of #1 (`f187cf5e`), which already speeds up `get_batch`. #1's `bench_loader.py` covers `get_batch`, `next_batch_id` and `state_dict` on one loader. This profile adds what that bench does not cover:
 - the seek and the resume, each in a fresh process;
 - `next()` with prefetch;
 - how cost grows with the number of groups.
@@ -108,9 +108,32 @@ The cache is cleared when it holds more than 64 (group, epoch) keys. With 38 gro
 
 No finding here.
 
-## Findings for the loader owner (no change made here; each change touches `loader.py`, which #1 also changes)
+## Fix for finding 1 (in this PR)
 
-1. **Resume order.** `check_repeats` after `load_state_dict` turns the O(1) resume into a full re-walk: 7.3 s at batch 20,000 with 38 groups, and linear in n. Either let `_goto` restart from the installed snapshot at n (it holds batch n − 1's counts in `last`) instead of from 0, or document that `check_repeats` must run before `load_state_dict`.
+`_install_share_state` now keeps the restored position n and batch n − 1's counts (`self._restored`). When `_goto` has to go back past its window, it restarts from that restored snapshot instead of from 0, as long as n ≤ the target and no later snapshot is closer. The share state at n is the checkpoint's own, so every batch from there on is the same as before.
+
+These are the two changes in `v5/data/loader.py` (`_install_share_state`, `_goto`). Nothing else changes: batches, hashes, `state_dict` and the contract stay as they are.
+
+**Gate.** `tests/gates/test_loader_resume_rewalk.py` uses in-memory shards with B = 64 and T = 32, and resumes at N = 6000. It counts share steps (`_step` calls), so the result does not depend on timing.
+
+| | before (main `fd76b8b`) | after |
+|---|---|---|
+| share steps for the first batch after `load_state_dict` + `check_repeats(2N)` | **6,001** (a walk from 0); `LOADER_RESUME_REWALK_GATES_FAIL` | **1**; `LOADER_RESUME_REWALK_GATES_PASS` |
+| batches N, N+1, N+2 and `next_batch_id` equal to the uninterrupted run | yes | yes |
+| `check_repeats` after the load equals a walked loader; it still raises over the cap | yes | yes |
+
+**Timing (profile, resume at batch 20,000; `fix_groups*_resume.log`).** These are the first `next()` after `load_state_dict` and `check_repeats(40,000)`:
+
+| | before | after |
+|---|---|---|
+| 6 groups | 1.340 s | **0.175 s** |
+| 38 groups | 7.298 s | **0.222 s** |
+
+The resumed hashes are identical before and after the fix: `3a978af2…` at 6 groups and `b69fce7f…` at 38. Paths the fix does not touch were 2–3.5× slower in the after-run than in the first run: the resume with no snapshot took 2.5 s and 18.0 s, and the `check_repeats` walk 1.6 s and 8.2 s. So the laptop was busier during the after-run, and the "after" column, if anything, overstates the remaining cost.
+
+## Open findings for the loader owner (no change made here; each change touches `loader.py`, which #1 also changes)
+
+1. **Resume order: fixed in this PR**, see above.
 2. **Save cost.** `state_dict()` costs up to 4,095 walk steps (1.1–1.4 s at 38 groups). Keeping the carry state of the window's newest batch, or a smaller SNAP, would make a save O(1).
 3. **Seek without a checkpoint** is a Python walk at 54–435 µs per batch, depending on groups and version (extrapolated: 1–7 minutes to batch 1M). Only an old or missing checkpoint pays this, but `check_repeats` pays it for every planned batch at start-up.
 4. **Per-rank floor.** On #1's head, the global descriptor pass is about 8 ms per batch on every rank, whatever the world size; that is 65% of rank 0's time at world 8. Computing descriptors only for this rank's slots, plus their `prev_slot` sources, would remove most of it. The batch hash would need the same global descriptors, or a cheaper global key.
@@ -129,14 +152,15 @@ The 1M-batch figures above are extrapolated from the measured 100,000-batch walk
 
 ```
 $ PYTHONPATH=. python -m pytest -q -p no:cacheprovider tests/gates/
-1 passed in 61.67s
+2 passed in 72.53s
 $ PYTHONPATH=. python tests/gates/test_loader.py         -> LOADER_GATES_PASS
 $ PYTHONPATH=. python tests/gates/test_loader_l4.py      -> LOADER_L4_GATES_PASS
 $ PYTHONPATH=. python tests/gates/test_p05_prefetch.py   -> P05_GATES_PASS
 $ PYTHONPATH=. python tests/gates/test_loader_profile.py -> LOADER_PROFILE_GATES_PASS
+$ PYTHONPATH=. python tests/gates/test_loader_resume_rewalk.py -> LOADER_RESUME_REWALK_GATES_PASS
 ```
 
-- **Collection:** pytest collects only the new gate, because the three existing gates have no `test_` function (#1 adds them).
+- **Collection:** pytest collects only the two new gates, because the three existing gates have no `test_` function (#1 adds them).
 - **What `test_loader_profile.py` checks:** it runs the profile on a tiny workload (B = 16, T = 64) in fresh processes, and checks that:
   - every resume mode equals the uninterrupted batch;
   - a cold seek to the same position equals it too;
